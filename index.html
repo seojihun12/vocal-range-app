@@ -141,6 +141,15 @@
   }
   #recBtn.recording { background: #d63031; }
   #recStatus { color: #d63031; }
+
+  .hist-canvas {
+    display: block;
+    width: 100%;
+    height: 70px;
+    margin-top: 10px;
+    background: #12141a;
+    border-radius: 8px;
+  }
 </style>
 </head>
 <body>
@@ -165,6 +174,7 @@
       <div class="octave-ticks">
         <span>도2</span><span>도3</span><span>도4</span><span>도5</span><span>도6</span>
       </div>
+      <canvas id="histCanvas" class="hist-canvas" width="400" height="70"></canvas>
       <div class="best-row">
         <span id="bestRow">역대 최고 기록: -</span>
         <div class="actions">
@@ -179,6 +189,7 @@
       <button id="recBtn">⏺ 녹음 시작</button>
       <div id="recResult" style="display:none; margin-top:16px;">
         <div class="range-values"><span class="lo" id="recLoVal">-</span><span class="hi" id="recHiVal">-</span></div>
+        <canvas id="recHistCanvas" class="hist-canvas" width="400" height="70"></canvas>
         <audio id="recAudio" controls style="width:100%; margin-top:8px;"></audio>
         <a id="recDownload" class="small" download="recording.webm" style="display:block; text-align:center; margin-top:10px; padding:6px; border:1px solid #444; border-radius:999px; color:#aaa; text-decoration:none;">다운로드</a>
       </div>
@@ -265,6 +276,42 @@ let mediaRecorder, recordedChunks = [];
 let isRecording = false;
 let recordingLo = null, recordingHi = null;
 
+const HIST_BINS = MIDI_HI - MIDI_LO;
+let sessionHist = new Array(HIST_BINS).fill(0);
+let recordingHist = new Array(HIST_BINS).fill(0);
+const histCanvas = document.getElementById('histCanvas');
+const histCtx = histCanvas.getContext('2d');
+const recHistCanvas = document.getElementById('recHistCanvas');
+const recHistCtx = recHistCanvas.getContext('2d');
+
+function noteColor(midi) {
+  const t = Math.max(0, Math.min(1, (midi - MIDI_LO) / (MIDI_HI - MIDI_LO)));
+  const c1 = [116, 185, 255], c2 = [162, 155, 247], c3 = [255, 118, 117];
+  let r, g, b;
+  if (t < 0.5) {
+    const u = t / 0.5;
+    r = c1[0] + (c2[0] - c1[0]) * u; g = c1[1] + (c2[1] - c1[1]) * u; b = c1[2] + (c2[2] - c1[2]) * u;
+  } else {
+    const u = (t - 0.5) / 0.5;
+    r = c2[0] + (c3[0] - c2[0]) * u; g = c2[1] + (c3[1] - c2[1]) * u; b = c2[2] + (c3[2] - c2[2]) * u;
+  }
+  return `rgb(${r|0},${g|0},${b|0})`;
+}
+
+function drawHistogram(ctx, canvas, hist) {
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const max = Math.max(1, ...hist);
+  const barW = w / HIST_BINS;
+  for (let i = 0; i < HIST_BINS; i++) {
+    const count = hist[i];
+    if (count <= 0) continue;
+    const barH = (count / max) * (h - 4);
+    ctx.fillStyle = noteColor(MIDI_LO + i);
+    ctx.fillRect(i * barW, h - barH, Math.max(1, barW - 1), barH);
+  }
+}
+
 function loadBest() {
   const raw = localStorage.getItem('vocalRangeBest');
   if (raw) {
@@ -326,9 +373,15 @@ function tick() {
     if (bestHi == null || sessionHi > bestHi) { bestHi = sessionHi; saveBest(); renderBest(); }
     updateRangeUI();
 
+    const bin = Math.min(HIST_BINS - 1, Math.max(0, rounded - MIDI_LO));
+    sessionHist[bin]++;
+    drawHistogram(histCtx, histCanvas, sessionHist);
+
     if (isRecording) {
       if (recordingLo == null || midi < recordingLo) recordingLo = midi;
       if (recordingHi == null || midi > recordingHi) recordingHi = midi;
+      recordingHist[bin]++;
+      drawHistogram(recHistCtx, recHistCanvas, recordingHist);
     }
   } else {
     centsEl.textContent = '';
@@ -373,6 +426,8 @@ startBtn.addEventListener('click', () => {
 });
 document.getElementById('resetSession').addEventListener('click', () => {
   sessionLo = null; sessionHi = null; updateRangeUI();
+  sessionHist = new Array(HIST_BINS).fill(0);
+  drawHistogram(histCtx, histCanvas, sessionHist);
 });
 document.getElementById('resetBest').addEventListener('click', () => {
   bestLo = null; bestHi = null; localStorage.removeItem('vocalRangeBest'); renderBest();
@@ -403,6 +458,8 @@ recBtn.addEventListener('click', async () => {
     recordedChunks = [];
     recordingLo = null;
     recordingHi = null;
+    recordingHist = new Array(HIST_BINS).fill(0);
+    drawHistogram(recHistCtx, recHistCanvas, recordingHist);
     const mimeType = pickMimeType();
     mediaRecorder = mimeType
       ? new MediaRecorder(stream, { mimeType })
@@ -419,6 +476,7 @@ recBtn.addEventListener('click', async () => {
       recDownload.download = `recording.${ext}`;
       recLoVal.textContent = recordingLo != null ? midiToNoteName(recordingLo).label : '-';
       recHiVal.textContent = recordingHi != null ? midiToNoteName(recordingHi).label : '-';
+      drawHistogram(recHistCtx, recHistCanvas, recordingHist);
       recResult.style.display = 'block';
     };
     mediaRecorder.start();
