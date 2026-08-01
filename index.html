@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>실시간 음역대 측정기</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="음역대">
+<meta name="theme-color" content="#12141a">
+<style>
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    background: #12141a;
+    color: #eee;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 32px 16px;
+    margin: 0;
+    min-height: 100vh;
+    box-sizing: border-box;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 24px; color: #fff; }
+  #startBtn {
+    font-size: 16px;
+    padding: 12px 28px;
+    border-radius: 999px;
+    border: none;
+    background: #6c5ce7;
+    color: white;
+    cursor: pointer;
+    margin-bottom: 24px;
+  }
+  #startBtn:disabled { background: #444; cursor: default; }
+  #startBtn.listening { background: #d63031; }
+
+  .panel {
+    display: none;
+    width: 100%;
+    max-width: 520px;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+  }
+  .panel.active { display: flex; }
+
+  .now-card {
+    width: 100%;
+    background: #1c1f28;
+    border-radius: 20px;
+    padding: 28px;
+    text-align: center;
+    box-sizing: border-box;
+  }
+  #noteName { font-size: 64px; font-weight: 700; line-height: 1; color: #a29bfe; }
+  #hz { font-size: 15px; color: #999; margin-top: 8px; }
+  #cents { font-size: 13px; color: #666; margin-top: 4px; height: 16px; }
+
+  .meter {
+    width: 100%;
+    height: 6px;
+    background: #333;
+    border-radius: 3px;
+    margin-top: 18px;
+    overflow: hidden;
+  }
+  #volBar { height: 100%; width: 0%; background: #00b894; transition: width 0.08s; }
+
+  .range-card {
+    width: 100%;
+    background: #1c1f28;
+    border-radius: 20px;
+    padding: 24px;
+    box-sizing: border-box;
+  }
+  .range-title { font-size: 13px; color: #999; margin-bottom: 12px; display: flex; justify-content: space-between; }
+  .range-values { display: flex; justify-content: space-between; font-size: 22px; font-weight: 700; margin-bottom: 14px; }
+  .range-values .lo { color: #74b9ff; }
+  .range-values .hi { color: #ff7675; }
+  #rangeTrack {
+    position: relative;
+    width: 100%;
+    height: 34px;
+    background: #12141a;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  #rangeFill {
+    position: absolute;
+    height: 100%;
+    background: linear-gradient(90deg, #74b9ff, #a29bfe, #ff7675);
+    opacity: 0.35;
+    left: 0; width: 0;
+  }
+  #rangeCursor {
+    position: absolute;
+    width: 2px;
+    height: 100%;
+    background: #fff;
+    left: 0;
+    box-shadow: 0 0 6px #fff;
+  }
+  .octave-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: #555;
+    margin-top: 4px;
+  }
+
+  .best-row { display: flex; justify-content: space-between; font-size: 12px; color: #777; margin-top: 14px; }
+  .actions { display: flex; gap: 10px; margin-top: 4px; }
+  button.small {
+    font-size: 12px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid #444;
+    background: transparent;
+    color: #aaa;
+    cursor: pointer;
+  }
+  button.small:hover { border-color: #888; color: #fff; }
+</style>
+</head>
+<body>
+  <h1>실시간 음역대 측정기</h1>
+  <button id="startBtn">🎤 마이크 시작</button>
+
+  <div class="panel" id="panel">
+    <div class="now-card">
+      <div id="noteName">-</div>
+      <div id="hz">- Hz</div>
+      <div id="cents"></div>
+      <div class="meter"><div id="volBar"></div></div>
+    </div>
+
+    <div class="range-card">
+      <div class="range-title"><span>이번 세션 음역대</span><span id="spanSemi"></span></div>
+      <div class="range-values"><span class="lo" id="loVal">-</span><span class="hi" id="hiVal">-</span></div>
+      <div id="rangeTrack">
+        <div id="rangeFill"></div>
+        <div id="rangeCursor"></div>
+      </div>
+      <div class="octave-ticks">
+        <span>도2</span><span>도3</span><span>도4</span><span>도5</span><span>도6</span>
+      </div>
+      <div class="best-row">
+        <span id="bestRow">역대 최고 기록: -</span>
+        <div class="actions">
+          <button class="small" id="resetSession">세션 리셋</button>
+          <button class="small" id="resetBest">기록 초기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const NOTE_NAMES = ['도','도#','레','레#','미','파','파#','솔','솔#','라','라#','시'];
+const MIDI_LO = 36; // C2
+const MIDI_HI = 84; // C6
+const MIN_FREQ = 60;
+const MAX_FREQ = 1200;
+const VOL_THRESHOLD = 0.012;
+const CLARITY_THRESHOLD = 0.45;
+
+function freqToMidi(freq) {
+  return 69 + 12 * Math.log2(freq / 440);
+}
+function midiToNoteName(midi) {
+  const rounded = Math.round(midi);
+  const name = NOTE_NAMES[(rounded % 12 + 12) % 12];
+  const octave = Math.floor(rounded / 12) - 1;
+  return { label: name + octave, rounded };
+}
+
+function autoCorrelate(buf, sampleRate) {
+  const size = buf.length;
+  let rms = 0;
+  for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / size);
+  if (rms < VOL_THRESHOLD) return { freq: -1, clarity: 0, rms };
+
+  const minLag = Math.floor(sampleRate / MAX_FREQ);
+  const maxLag = Math.min(size - 1, Math.ceil(sampleRate / MIN_FREQ));
+
+  let c0 = 0;
+  for (let i = 0; i < size; i++) c0 += buf[i] * buf[i];
+
+  const corr = new Float32Array(maxLag + 1);
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let sum = 0;
+    for (let i = 0; i < size - lag; i++) sum += buf[i] * buf[i + lag];
+    corr[lag] = sum;
+  }
+
+  const globalMax = Math.max(...corr.slice(minLag));
+  if (globalMax <= 0) return { freq: -1, clarity: 0, rms };
+
+  let bestLag = -1;
+  for (let lag = minLag + 1; lag < maxLag; lag++) {
+    const isPeak = corr[lag] > corr[lag - 1] && corr[lag] >= corr[lag + 1];
+    if (isPeak && corr[lag] > 0.85 * globalMax) { bestLag = lag; break; }
+  }
+  if (bestLag === -1) return { freq: -1, clarity: 0, rms };
+
+  const x1 = corr[bestLag - 1], x2 = corr[bestLag], x3 = corr[bestLag + 1];
+  const a = (x1 + x3 - 2 * x2) / 2;
+  const b = (x3 - x1) / 2;
+  const refinedLag = a ? bestLag - b / (2 * a) : bestLag;
+
+  const freq = sampleRate / refinedLag;
+  const clarity = c0 ? corr[bestLag] / c0 : 0;
+  return { freq, clarity, rms };
+}
+
+const startBtn = document.getElementById('startBtn');
+const panel = document.getElementById('panel');
+const noteNameEl = document.getElementById('noteName');
+const hzEl = document.getElementById('hz');
+const centsEl = document.getElementById('cents');
+const volBar = document.getElementById('volBar');
+const loVal = document.getElementById('loVal');
+const hiVal = document.getElementById('hiVal');
+const spanSemi = document.getElementById('spanSemi');
+const rangeFill = document.getElementById('rangeFill');
+const rangeCursor = document.getElementById('rangeCursor');
+const bestRow = document.getElementById('bestRow');
+
+let sessionLo = null, sessionHi = null;
+let bestLo = null, bestHi = null;
+let audioCtx, analyser, rafId, dataArray, source, stream;
+
+function loadBest() {
+  const raw = localStorage.getItem('vocalRangeBest');
+  if (raw) {
+    const d = JSON.parse(raw);
+    bestLo = d.lo; bestHi = d.hi;
+  }
+  renderBest();
+}
+function saveBest() {
+  localStorage.setItem('vocalRangeBest', JSON.stringify({ lo: bestLo, hi: bestHi }));
+}
+function renderBest() {
+  if (bestLo != null && bestHi != null) {
+    bestRow.textContent = `역대 최고 기록: ${midiToNoteName(bestLo).label} ~ ${midiToNoteName(bestHi).label}`;
+  } else {
+    bestRow.textContent = '역대 최고 기록: -';
+  }
+}
+
+function midiToPercent(midi) {
+  return Math.max(0, Math.min(100, ((midi - MIDI_LO) / (MIDI_HI - MIDI_LO)) * 100));
+}
+
+function updateRangeUI() {
+  if (sessionLo == null) {
+    loVal.textContent = '-';
+    hiVal.textContent = '-';
+    spanSemi.textContent = '';
+    rangeFill.style.width = '0%';
+    return;
+  }
+  loVal.textContent = midiToNoteName(sessionLo).label;
+  hiVal.textContent = midiToNoteName(sessionHi).label;
+  const semis = Math.round(sessionHi - sessionLo);
+  spanSemi.textContent = `${(semis / 12).toFixed(1)}옥타브 (${semis}반음)`;
+  const left = midiToPercent(sessionLo);
+  const right = midiToPercent(sessionHi);
+  rangeFill.style.left = left + '%';
+  rangeFill.style.width = Math.max(1, right - left) + '%';
+}
+
+function tick() {
+  analyser.getFloatTimeDomainData(dataArray);
+  const { freq, clarity, rms } = autoCorrelate(dataArray, audioCtx.sampleRate);
+  volBar.style.width = Math.min(100, rms * 800) + '%';
+
+  if (freq > 0 && clarity > CLARITY_THRESHOLD) {
+    const midi = freqToMidi(freq);
+    const { label, rounded } = midiToNoteName(midi);
+    const cents = Math.round((midi - rounded) * 100);
+    noteNameEl.textContent = label;
+    hzEl.textContent = freq.toFixed(1) + ' Hz';
+    centsEl.textContent = (cents >= 0 ? '+' : '') + cents + ' cents';
+    rangeCursor.style.left = midiToPercent(midi) + '%';
+
+    if (sessionLo == null || midi < sessionLo) sessionLo = midi;
+    if (sessionHi == null || midi > sessionHi) sessionHi = midi;
+    if (bestLo == null || sessionLo < bestLo) { bestLo = sessionLo; saveBest(); renderBest(); }
+    if (bestHi == null || sessionHi > bestHi) { bestHi = sessionHi; saveBest(); renderBest(); }
+    updateRangeUI();
+  } else {
+    centsEl.textContent = '';
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+async function start() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+  } catch (e) {
+    alert('마이크 접근 실패: ' + e.message + '\n브라우저 주소창의 마이크 권한을 확인해줘. file:// 로 열었다면 로컬 서버(예: python -m http.server)로 열어보는 것도 시도해봐.');
+    return;
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  dataArray = new Float32Array(analyser.fftSize);
+  source = audioCtx.createMediaStreamSource(stream);
+  source.connect(analyser);
+
+  panel.classList.add('active');
+  startBtn.textContent = '⏹ 정지';
+  startBtn.classList.add('listening');
+  tick();
+}
+
+function stop() {
+  if (rafId) cancelAnimationFrame(rafId);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (audioCtx) audioCtx.close();
+  startBtn.textContent = '🎤 마이크 시작';
+  startBtn.classList.remove('listening');
+}
+
+let listening = false;
+startBtn.addEventListener('click', () => {
+  listening = !listening;
+  if (listening) start(); else stop();
+});
+document.getElementById('resetSession').addEventListener('click', () => {
+  sessionLo = null; sessionHi = null; updateRangeUI();
+});
+document.getElementById('resetBest').addEventListener('click', () => {
+  bestLo = null; bestHi = null; localStorage.removeItem('vocalRangeBest'); renderBest();
+});
+
+loadBest();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js');
+  });
+}
+</script>
+</body>
+</html>
