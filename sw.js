@@ -1,4 +1,4 @@
-const CACHE = "vocal-range-v4";
+const CACHE = "vocal-range-v5";
 const ASSETS = [
   "./index.html",
   "./manifest.json",
